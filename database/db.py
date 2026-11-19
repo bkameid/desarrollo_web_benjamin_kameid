@@ -289,3 +289,17 @@ def create_comment(idAvis, nombre, texto):
         raise
     finally:
         conn.close()
+
+def search_query(query):
+    conn = get_conn()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+            SELECT 
+            """)
+
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close() 
