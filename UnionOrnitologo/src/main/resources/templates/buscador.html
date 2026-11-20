@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Buscador de Avistamientos - Unión de Ornitólogos</title>
+    <link rel="stylesheet" href="/css/buscador.css">
+</head>
+<body>
+
+    <!-- Header y Navegacion -->
+    <header>
+        <nav class="top-nav" aria-label="Navegación principal">
+            <div class="nav-item">
+                <a class="active" href="/buscador">Buscador</a>
+            </div>
+            <div class="nav-item">
+                <a href="/avistamientos">Avistamientos</a>
+            </div>
+            <div class="nav-item">
+                <a href="/voluntario">Sé Voluntario</a>
+            </div>
+            <div class="nav-item">
+                <a href="/reporte">Reportar Avistamientos</a>
+            </div>
+            <div class="nav-item">
+                <a href="/aboutus">Sobre Nosotros</a>
+            </div>
+        </nav>
+        <div class="banner-container">
+            <img class="banner-img" src="/media/Imagen_birds.webp" alt="Pájaros de Chile" width="1200" height="180">
+            <div class="banner-logo">
+                <a href="https://aveschile.cl/" target="_blank" rel="noopener noreferrer">
+                    <img src="/media/logo-aves.png" alt="Logo Unión de Ornitólogos" width="120" height="45">
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenido Principal -->
+    <main class="main-container">
+        <h1 class="page-title">Buscador de Avistamientos</h1>
+        <p class="page-subtitle">Encuentre avistamientos en tiempo real y evalúe con una nota del 1 al 7.</p>
+
+        <!-- Tarjeta del Formulario con Unico Input de Texto -->
+        <section class="search-card" aria-label="Formulario de búsqueda">
+            <form id="search-form" class="search-form" action="#" method="get" onsubmit="return false;">
+                <label for="search-input" class="search-label">Buscar avistamiento por nombre de ave, voluntario o comuna:</label>
+                <div class="search-input-wrapper">
+                    <input type="text" 
+                           id="search-input" 
+                           name="q" 
+                           class="search-input" 
+                           placeholder="Ejemplo: Chucao, Vitacura, Benjamin, Coquimbo..." 
+                           autocomplete="off">
+                    <button type="button" id="clear-btn" class="clear-btn" aria-label="Limpiar búsqueda" hidden>&times;</button>
+                </div>
+                <p class="search-hint">La búsqueda se realiza automáticamente mientras escribe.</p>
+            </form>
+        </section>
+
+        <!-- Contenedor para Mensajes de Estado (Cargando, Sin Resultados, etc.) -->
+        <div id="status-msg-container" class="status-msg-container" aria-live="polite">
+            <p class="status-initial">Escriba en el buscador para encontrar avistamientos.</p>
+        </div>
+
+        <!-- Listado de Resultados Dinamico -->
+        <section id="results-grid" class="results-grid" aria-label="Resultados de la búsqueda">
+            <!-- Los resultados se inyectan dinámicamente con JavaScript -->
+        </section>
+    </main>
+
+    <!-- Modal para Evaluar un Avistamiento -->
+    <div id="evaluar-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="modal-title" class="modal-title">Evaluar Avistamiento</h2>
+                <button type="button" id="modal-close-btn" class="modal-close-btn" aria-label="Cerrar">&times;</button>
+            </div>
+
+            <div class="modal-info">
+                <p><strong>Ave:</strong> <span id="modal-ave-nombre">-</span></p>
+                <p><strong>Voluntario:</strong> <span id="modal-voluntario">-</span></p>
+            </div>
+
+            <form id="evaluar-form" action="#" method="post" onsubmit="return false;">
+                <input type="hidden" id="modal-avistamiento-id" name="avistamientoId">
+
+                <div class="modal-select-wrapper">
+                    <label for="modal-nota-select" class="modal-select-label">Seleccione una nota (1 a 7):</label>
+                    
+                    <!-- Botones para selección rápida -->
+                    <div class="rating-buttons-group" role="group" aria-label="Selección rápida de nota">
+                        <button type="button" class="rating-btn" data-value="1">1</button>
+                        <button type="button" class="rating-btn" data-value="2">2</button>
+                        <button type="button" class="rating-btn" data-value="3">3</button>
+                        <button type="button" class="rating-btn" data-value="4">4</button>
+                        <button type="button" class="rating-btn" data-value="5">5</button>
+                        <button type="button" class="rating-btn" data-value="6">6</button>
+                        <button type="button" class="rating-btn selected" data-value="7">7</button>
+                    </div>
+
+                    <select id="modal-nota-select" name="nota" class="modal-select" required>
+                        <option value="1">1 - Muy deficiente</option>
+                        <option value="2">2 - Deficiente</option>
+                        <option value="3">3 - Regular</option>
+                        <option value="4">4 - Aceptable</option>
+                        <option value="5">5 - Bueno</option>
+                        <option value="6">6 - Muy bueno</option>
+                        <option value="7" selected>7 - Excelente</option>
+                    </select>
+                </div>
+
+                <div id="modal-feedback" class="modal-feedback" role="alert"></div>
+
+                <div class="modal-actions">
+                    <button type="button" id="modal-cancel-btn" class="btn-secondary">Cancelar</button>
+                    <button type="submit" id="modal-submit-btn" class="btn-primary">Guardar Nota</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Contenedor para Notificaciones Toast -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- Footer -->
+    <footer>
+        <div class="footer-credits">
+            <p>Página web hecha por:<br>Benjamín Kameid, 2026</p>
+        </div>
+        <div class="footer-logo">
+            <img src="/media/proto_logo_base.png" alt="Logo propio" width="48" height="48">
+        </div>
+    </footer>
+
+    <!-- Script de Logica Frontend -->
+    <script src="/js/buscador.js"></script>
+</body>
+</html>

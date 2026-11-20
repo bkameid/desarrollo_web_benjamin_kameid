@@ -1,0 +1,14 @@
+target/
+**/target/
+.mvn/wrapper/maven-wrapper.jar
+*.class
+.DS_Store
+.idea/
+*.iml
+.vscode/
+venv/
+__pycache__/
+*.pyc
+*.zip
+Tarea 3/
+tarea4-enunciado/
