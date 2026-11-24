@@ -1,412 +1,324 @@
 /**
- * Buscador de Avistamientos con Llamadas Asincronas (Fetch API)
+ * Buscador de Avistamientos y Evaluación con Fetch API
  * CC5002 - Tarea 4
- * Benjamin Kameid
  */
 
 document.addEventListener("DOMContentLoaded", () => {
-    // Referencias al DOM
     const searchInput = document.getElementById("search-input");
+    const searchForm = document.getElementById("search-form");
     const clearBtn = document.getElementById("clear-btn");
-    const statusMsgContainer = document.getElementById("status-msg-container");
-    const resultsGrid = document.getElementById("results-grid");
+    const statusMsg = document.getElementById("status-msg");
+    const resultsContainer = document.getElementById("results-container");
 
-    // Referencias del Modal de Evaluacion
+    // Modal elements
     const modal = document.getElementById("evaluar-modal");
-    const modalCloseBtn = document.getElementById("modal-close-btn");
+    const modalClose = document.getElementById("modal-close");
     const modalCancelBtn = document.getElementById("modal-cancel-btn");
     const modalSubmitBtn = document.getElementById("modal-submit-btn");
-    const modalForm = document.getElementById("evaluar-form");
-    const modalAveNombre = document.getElementById("modal-ave-nombre");
+    const modalAve = document.getElementById("modal-ave");
     const modalVoluntario = document.getElementById("modal-voluntario");
     const modalAvistamientoId = document.getElementById("modal-avistamiento-id");
-    const modalNotaSelect = document.getElementById("modal-nota-select");
-    const modalFeedback = document.getElementById("modal-feedback");
-    const ratingButtons = document.querySelectorAll(".rating-btn");
+    const modalNota = document.getElementById("modal-nota");
+    const modalError = document.getElementById("modal-error");
+    const ratingOpts = document.querySelectorAll(".rating-opt");
 
-    // Estado interno
     let debounceTimer = null;
     let currentQuery = "";
-    let lastSearchResults = [];
 
-    // -------------------------------------------------------------------------
-    // Funciones de Utilidad
-    // -------------------------------------------------------------------------
-
-    /**
-     * Escapa caracteres especiales de HTML para prevenir inyecciones XSS.
-     */
-    function escapeHtml(str) {
-        if (!str) return "";
-        return String(str)
-            .replace(/&/g, "&amp;")
-            .replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;")
-            .replace(/"/g, "&quot;")
-            .replace(/'/g, "&#039;");
-    }
-
-    /**
-     * Normaliza un texto removiendo diacriticos (tildes, acentos) para comparacion.
-     */
-    function normalizeDiacritics(str) {
-        return (str || "")
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .toLowerCase();
-    }
-
-    /**
-     * Destaca en el texto original todas las ocurrencias del patron buscado usando <mark>,
-     * siendo insensible a mayusculas/minusculas y a tildes/acentos.
-     */
-    function highlightMatch(text, pattern) {
-        if (!text) return "";
-        if (!pattern || pattern.trim() === "") {
-            return escapeHtml(text);
-        }
-
-        const normText = normalizeDiacritics(text);
-        const normPattern = normalizeDiacritics(pattern.trim());
-
-        if (normPattern.length === 0) {
-            return escapeHtml(text);
-        }
-
-        let result = "";
-        let lastIndex = 0;
-        let matchIndex = normText.indexOf(normPattern, lastIndex);
-
-        while (matchIndex !== -1) {
-            // Segmento antes de la coincidencia
-            result += escapeHtml(text.substring(lastIndex, matchIndex));
-            // Segmento coincidente envuelto en <mark>
-            const matchedSegment = text.substring(matchIndex, matchIndex + normPattern.length);
-            result += `<mark>${escapeHtml(matchedSegment)}</mark>`;
-
-            lastIndex = matchIndex + normPattern.length;
-            matchIndex = normText.indexOf(normPattern, lastIndex);
-        }
-
-        // Resto del texto
-        result += escapeHtml(text.substring(lastIndex));
-        return result;
-    }
-
-    /**
-     * Muestra un mensaje flotante (toast) informativo.
-     */
-    function showToast(message, type = "success") {
-        let container = document.getElementById("toast-container");
-        if (!container) {
-            container = document.createElement("div");
-            container.id = "toast-container";
-            container.className = "toast-container";
-            document.body.appendChild(container);
-        }
-
-        const toast = document.createElement("div");
-        toast.className = `toast toast-${type}`;
-        toast.setAttribute("role", "status");
-        toast.textContent = message;
-
-        container.appendChild(toast);
-
-        setTimeout(() => {
-            toast.style.opacity = "0";
-            toast.style.transform = "translateY(10px)";
-            toast.style.transition = "all 0.3s ease-out";
-            setTimeout(() => {
-                if (toast.parentNode) {
-                    toast.parentNode.removeChild(toast);
-                }
-            }, 300);
-        }, 3500);
-    }
-
-    // -------------------------------------------------------------------------
-    // Logica de Busqueda Asincrona
-    // -------------------------------------------------------------------------
-
-    /**
-     * Realiza la llamada asincrona GET via Fetch API al backend de Spring Boot.
-     */
-    async function performSearch(term) {
-        const cleanTerm = (term || "").trim();
-
-        if (cleanTerm === "") {
-            // Input vacio: limpiamos resultados
-            clearBtn.hidden = true;
-            resultsGrid.innerHTML = "";
-            statusMsgContainer.innerHTML = '<p class="status-initial">Escriba en el buscador para encontrar avistamientos.</p>';
-            lastSearchResults = [];
-            return;
-        }
-
-        clearBtn.hidden = false;
-        statusMsgContainer.innerHTML = '<p class="status-loading">Buscando avistamientos...</p>';
-
-        try {
-            const url = `/api/avistamientos/buscar?q=${encodeURIComponent(cleanTerm)}`;
-            const response = await fetch(url, {
-                method: "GET",
-                headers: {
-                    "Accept": "application/json"
-                }
-            });
-
-            if (!response.ok) {
-                throw new Error(`Error en el servidor: HTTP ${response.status}`);
-            }
-
-            const data = await response.json();
-            const list = data.data || [];
-            lastSearchResults = list;
-
-            renderResults(list, cleanTerm);
-        } catch (error) {
-            console.error("Error al buscar avistamientos:", error);
-            statusMsgContainer.innerHTML = '<p class="status-no-results">Ocurrió un error al realizar la búsqueda. Por favor intente nuevamente.</p>';
-            resultsGrid.innerHTML = "";
-        }
-    }
-
-    /**
-     * Renderiza las tarjetas de avistamientos encontrados con el texto resaltado.
-     */
-    function renderResults(list, pattern) {
-        resultsGrid.innerHTML = "";
-
-        if (list.length === 0) {
-            // [0.2 punto] Mensaje apropiado cuando no hay resultados
-            statusMsgContainer.innerHTML = `<div class="status-no-results">No se encontraron avistamientos que coincidan con la búsqueda "${escapeHtml(pattern)}".</div>`;
-            return;
-        }
-
-        const countText = list.length === 1 ? "1 avistamiento encontrado" : `${list.length} avistamientos encontrados`;
-        statusMsgContainer.innerHTML = `<p class="status-loading" style="color: #26751a;">${countText}</p>`;
-
-        list.forEach((item) => {
-            const card = document.createElement("article");
-            card.className = "sighting-card";
-            card.id = `card-sighting-${item.id}`;
-
-            // Resaltar coincidencias en ave, voluntario y comuna
-            const highlightedAve = highlightMatch(item.ave, pattern);
-            const highlightedVoluntario = highlightMatch(item.voluntario, pattern);
-            const highlightedComuna = highlightMatch(item.comuna, pattern);
-            const formattedDate = escapeHtml(item.fecha);
-
-            // Imagen
-            let imageHtml = "";
-            if (item.rutaArchivo) {
-                imageHtml = `<img src="/${escapeHtml(item.rutaArchivo)}" alt="${escapeHtml(item.ave)}" loading="lazy">`;
-            } else {
-                imageHtml = `<span class="card-placeholder" aria-hidden="true">&#128038;</span>`;
-            }
-
-            // Nota
-            const tieneNota = item.promedioTexto && item.promedioTexto !== "-";
-            const pillClass = tieneNota ? "nota-pill" : "nota-pill no-eval";
-            const notaTexto = escapeHtml(item.promedioTexto || "-");
-
-            card.innerHTML = `
-                <div class="card-image-box">
-                    ${imageHtml}
-                </div>
-                <div class="card-body">
-                    <h2 class="card-title">${highlightedAve}</h2>
-                    <ul class="card-info-list">
-                        <li class="card-info-item">
-                            <span class="info-label">Voluntario:</span>
-                            <span class="info-val">${highlightedVoluntario}</span>
-                        </li>
-                        <li class="card-info-item">
-                            <span class="info-label">Día:</span>
-                            <span class="info-val">${formattedDate}</span>
-                        </li>
-                        <li class="card-info-item">
-                            <span class="info-label">Comuna:</span>
-                            <span class="info-val">${highlightedComuna}</span>
-                        </li>
-                    </ul>
-                </div>
-                <div class="card-rating-section">
-                    <div class="rating-display">
-                        <span>Nota:</span>
-                        <span class="${pillClass}" id="nota-val-${item.id}">${notaTexto}</span>
-                    </div>
-                    <button type="button" class="btn-evaluar" 
-                            data-id="${item.id}" 
-                            data-ave="${escapeHtml(item.ave)}" 
-                            data-voluntario="${escapeHtml(item.voluntario)}"
-                            aria-label="Evaluar avistamiento de ${escapeHtml(item.ave)}">
-                        Evaluar
-                    </button>
-                </div>
-            `;
-
-            resultsGrid.appendChild(card);
-        });
-
-        // Asignar eventos de clic a todos los botones "Evaluar"
-        document.querySelectorAll(".btn-evaluar").forEach((btn) => {
-            btn.addEventListener("click", () => {
-                const id = btn.getAttribute("data-id");
-                const ave = btn.getAttribute("data-ave");
-                const vol = btn.getAttribute("data-voluntario");
-                openEvaluarModal(id, ave, vol);
-            });
-        });
-    }
-
-    // -------------------------------------------------------------------------
-    // Eventos del Input de Busqueda (Automatico con Debounce)
-    // -------------------------------------------------------------------------
-
-    searchInput.addEventListener("input", (e) => {
-        const val = e.target.value;
-        currentQuery = val;
-
-        if (debounceTimer) {
-            clearTimeout(debounceTimer);
-        }
-
-        // Espera 250ms tras dejar de teclear para realizar la busqueda asincrona
-        debounceTimer = setTimeout(() => {
-            performSearch(val);
-        }, 250);
+    // Evita que Enter recargue la página: la búsqueda se realiza por fetch.
+    searchForm.addEventListener("submit", (event) => {
+        event.preventDefault();
     });
+
+    let inputSearch = document.getElementById("search-input");
+    let iconSearch = document.getElementById("search-icon");
+    let matchSearch = document.getElementById("search-list");
+
+    let populateMatchList = (matchList) => {
+        if (!matchSearch) {
+            console.error("No se encontró el elemento search-list");
+            return;
+        }
+
+        if (!Array.isArray(matchList)) {
+            console.error("La respuesta de búsqueda no es una lista:", matchList);
+            matchSearch.hidden = true;
+            return;
+        }
+
+        // delete previous childs
+        while (matchSearch.firstChild) {
+            matchSearch.removeChild(matchSearch.firstChild);
+        }
+
+        // if there are no matches, hide the search list
+        if (matchList.length === 0) {
+            matchSearch.hidden = true;
+            statusMsg.innerHTML = "<p>No se encontraron avistamientos.</p>";
+            document.getElementById("results-container").innerHTML = "";
+            return;
+        }
+
+        for (const avistamiento of matchList) {
+            const card = document.createElement("article");
+            card.className = "avistamiento-card";
+
+            const header = document.createElement("div");
+            header.className = "card-header";
+
+            const ave = document.createElement("h2");
+            ave.textContent = avistamiento.ave || "Ave sin especificar";
+            header.appendChild(ave);
+
+            const nota = document.createElement("div");
+            nota.className = "card-nota";
+            nota.textContent = `Nota: ${avistamiento.nota || "-"}`;
+            header.appendChild(nota);
+            card.appendChild(header);
+
+            const body = document.createElement("div");
+            body.className = "card-body";
+
+            const voluntario = document.createElement("p");
+            voluntario.textContent = `Voluntario: ${avistamiento.voluntario || "Sin especificar"}`;
+            body.appendChild(voluntario);
+
+            const comuna = document.createElement("p");
+            comuna.textContent = `Comuna: ${avistamiento.comuna || "Sin especificar"}`;
+            body.appendChild(comuna);
+
+            const lugar = document.createElement("p");
+            lugar.textContent = `Lugar: ${avistamiento.lugar || "Sin especificar"}`;
+            body.appendChild(lugar);
+
+            const descripcion = document.createElement("p");
+            descripcion.textContent = avistamiento.descripcion || "";
+            body.appendChild(descripcion);
+            card.appendChild(body);
+
+            const footer = document.createElement("div");
+            footer.className = "card-footer";
+            const evaluarButton = document.createElement("button");
+            evaluarButton.type = "button";
+            evaluarButton.className = "btn-evaluar";
+            evaluarButton.textContent = "Evaluar";
+            evaluarButton.addEventListener("click", () => {
+                abrirModal(
+                    avistamiento.id,
+                    avistamiento.ave,
+                    avistamiento.voluntario
+                );
+            });
+            footer.appendChild(evaluarButton);
+            card.appendChild(footer);
+
+            matchSearch.append(card);
+        }
+
+        statusMsg.innerHTML =
+            `<p>Se encontraron <strong>${matchList.length}</strong> avistamiento(s).</p>`;
+        document.getElementById("results-container").innerHTML = "";
+        matchSearch.hidden = false;
+    };
+
+    let jqueryAJAX = (url) => {
+    /*
+        Advantages:
+        1. Easy to use: jQuery simplifies a lot of the complexities of AJAX, making it easier to use, especially for beginners.
+        2. Cross-browser compatibility: jQuery handles a lot of the cross-browser inconsistencies automatically, which can make your code simpler and more reliable.
+        3. Strong community and resources: jQuery has been around for a long time and has a large community, which means there are many resources, tutorials, and third-party plugins available.
+
+        Disadvantages:
+        1. Additional dependency: jQuery is an additional library that you have to load into your project, which can increase the load time and complexity of your website.
+        2. Overkill for simple projects: If all you're doing is AJAX, jQuery might be overkill. Modern browsers provide similar functionality natively through the Fetch API.
+        3. Declining popularity: The need for jQuery is lessening as modern browsers continue to evolve and standardize, meaning fewer developers are learning or using jQuery.
+        */
+    $.ajax({
+        url: url,
+        type: "GET",
+        success: (ajaxResponse) => {
+        populateMatchList(ajaxResponse);
+        },
+        error: (error) => {
+        console.error("Error:", error);
+        },
+    });
+    };
+
+    let xhrAJAX = (url) => {
+    /*
+        Advantages:
+        1. Wide browser compatibility: XHR has been around for a long time and is supported in virtually all browsers, including older ones.
+        2. Fine-grained control: XHR provides a lot of control over the AJAX request, allowing you to handle different events and stages of the request. 
+
+        Disadvantages:
+        1. Complex and verbose: Making an AJAX request with XHR requires more code and is more complex than using jQuery or the Fetch API.
+        2. Manual JSON parsing: Unlike Fetch and jQuery, XHR doesn't automatically parse JSON responses to JavaScript objects. You have to do this manually.
+    */
+
+    let xhr = new XMLHttpRequest();
+
+    xhr.open("GET", url, true);
+
+    xhr.onreadystatechange = () => {
+        if (xhr.readyState == 4 && xhr.status == 200) {
+        let ajaxResponse = JSON.parse(xhr.responseText);
+        populateMatchList(ajaxResponse);
+        } else if (xhr.status != 200) {
+        console.error("Error:", xhr.status, xhr.statusText);
+        }
+    };
+
+    xhr.send();
+    };
+
+    let fetchAJAX = (url) => {
+    /*
+        Advantages:
+        1. Simple and modern: The Fetch API provides a simpler, more powerful, and more flexible alternative to XHR.
+        2. Promise-based: Fetch uses Promises, which can make your code cleaner and easier to understand, especially for complex, asynchronous operations.
+        3. Automatic JSON parsing: Fetch can automatically parse JSON responses to JavaScript objects.
+
+        Disadvantages:
+        1. Browser compatibility: While most modern browsers support Fetch, it's not available in Internet Explorer and older versions of other browsers.
+        2. No automatic request cancelation: Unlike XHR, Fetch doesn't provide a built-in way to cancel a request.
+        3. Poor error handling: By default, Fetch only rejects a Promise on network failure, not on HTTP error status (like 404 or 500). 
+        */
+    fetch(url, {
+        mode: "cors",
+        credentials: "include",
+    }) // 1 acceder al url
+        .then((response) => {
+        if (!response.ok) {
+            throw new Error("Network response was not ok");
+        }
+        return response.json(); // 2 parseamos el response a un json
+        })
+        .then((ajaxResponse) => {
+        populateMatchList(ajaxResponse); // 3 le pasamos la lista a populate...()
+        })
+        .catch((error) => {
+        console.error(
+            "There has been a problem with your fetch operation:",
+            error
+        );
+        });
+    };
+
+    let ajaxMethod = "fetch";
+
+    let ajaxHandlerMapper = {
+    jquery: jqueryAJAX,
+    xhr: xhrAJAX,
+    fetch: fetchAJAX,
+    };
+
+    let handleAJAX = (event) => {
+        let ajaxHandler = ajaxHandlerMapper[ajaxMethod];
+        const query = encodeURIComponent(event.target.value);
+        clearBtn.style.display = event.target.value.trim() ? "block" : "none";
+        ajaxHandler(`${window.origin}/api/avistamientos/buscar?q=${query}`);
+    };
+
+    searchInput.addEventListener("input", handleAJAX);
 
     clearBtn.addEventListener("click", () => {
         searchInput.value = "";
-        currentQuery = "";
+        matchSearch.innerHTML = "";
+        matchSearch.hidden = true;
+        statusMsg.innerHTML =
+            "<p>Comience a escribir para buscar avistamientos...</p>";
+        clearBtn.style.display = "none";
         searchInput.focus();
-        performSearch("");
+        window.location.href = window.origin;
     });
 
     // -------------------------------------------------------------------------
-    // Modal de Evaluacion y Calificacion (Notas 1 a 7)
+    // Modal de Evaluación
     // -------------------------------------------------------------------------
+    function abrirModal(id, ave, voluntario) {
+        modalAvistamientoId.value = id;
+        modalAve.textContent = ave || "No especificado";
+        modalVoluntario.textContent = voluntario || "No especificado";
+        modalNota.value = "";
+        modalError.style.display = "none";
+        modalSubmitBtn.disabled = true;
 
-    function openEvaluarModal(avistamientoId, aveNombre, voluntarioNombre) {
-        modalAvistamientoId.value = avistamientoId;
-        modalAveNombre.textContent = aveNombre;
-        modalVoluntario.textContent = voluntarioNombre;
-
-        // Resetear selecciones
-        modalNotaSelect.value = "7";
-        ratingButtons.forEach((b) => b.classList.remove("selected"));
-        // Seleccionar por defecto boton 7
-        const defaultBtn = document.querySelector('.rating-btn[data-value="7"]');
-        if (defaultBtn) defaultBtn.classList.add("selected");
-
-        modalFeedback.style.display = "none";
-        modalFeedback.textContent = "";
-        modalFeedback.className = "modal-feedback";
-        modalSubmitBtn.disabled = false;
-        modalSubmitBtn.textContent = "Guardar Nota";
-
-        modal.hidden = false;
-        modalNotaSelect.focus();
+        ratingOpts.forEach(btn => btn.classList.remove("selected"));
+        modal.style.display = "flex";
     }
 
-    function closeEvaluarModal() {
-        modal.hidden = true;
+    function cerrarModal() {
+        modal.style.display = "none";
     }
 
-    modalCloseBtn.addEventListener("click", closeEvaluarModal);
-    modalCancelBtn.addEventListener("click", closeEvaluarModal);
+    modalClose.addEventListener("click", cerrarModal);
+    modalCancelBtn.addEventListener("click", cerrarModal);
 
-    // Cerrar con clic en el fondo oscuro
-    modal.addEventListener("click", (e) => {
-        if (e.target === modal) {
-            closeEvaluarModal();
-        }
+    window.addEventListener("click", (e) => {
+        if (e.target === modal) cerrarModal();
     });
 
-    // Cerrar con tecla Escape
-    document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && !modal.hidden) {
-            closeEvaluarModal();
-        }
-    });
-
-    // Manejar seleccion mediante botones numericos (1 a 7)
-    ratingButtons.forEach((btn) => {
+    // Selección de nota (1 a 7)
+    ratingOpts.forEach(btn => {
         btn.addEventListener("click", () => {
-            ratingButtons.forEach((b) => b.classList.remove("selected"));
+            ratingOpts.forEach(b => b.classList.remove("selected"));
             btn.classList.add("selected");
-            const val = btn.getAttribute("data-value");
-            modalNotaSelect.value = val;
+            const val = btn.getAttribute("data-val");
+            modalNota.value = val;
+            modalSubmitBtn.disabled = false;
+            modalError.style.display = "none";
         });
     });
 
-    // Sincronizar select con los botones
-    modalNotaSelect.addEventListener("change", () => {
-        const selectedVal = modalNotaSelect.value;
-        ratingButtons.forEach((btn) => {
-            if (btn.getAttribute("data-value") === selectedVal) {
-                btn.classList.add("selected");
-            } else {
-                btn.classList.remove("selected");
-            }
-        });
-    });
+    // Envío asíncrono de la evaluación (POST)
+    modalSubmitBtn.addEventListener("click", async () => {
+        const id = modalAvistamientoId.value;
+        const nota = parseInt(modalNota.value, 10);
 
-    // Envio asincrono de la nueva nota (POST via Fetch API)
-    modalForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-
-        const avistamientoId = modalAvistamientoId.value;
-        const rawNota = modalNotaSelect.value;
-        const notaEntera = parseInt(rawNota, 10);
-
-        // [1 punto] Validar en cliente que sea numero entero entre 1 y 7
-        if (isNaN(notaEntera) || !Number.isInteger(notaEntera) || notaEntera < 1 || notaEntera > 7) {
-            modalFeedback.textContent = "Por favor seleccione una nota válida entre 1 y 7.";
-            modalFeedback.className = "modal-feedback error";
-            modalFeedback.style.display = "block";
+        if (isNaN(nota) || nota < 1 || nota > 7) {
+            modalError.textContent = "Por favor seleccione una nota válida entre 1 y 7.";
+            modalError.style.display = "block";
             return;
         }
 
         modalSubmitBtn.disabled = true;
         modalSubmitBtn.textContent = "Guardando...";
-        modalFeedback.style.display = "none";
 
         try {
-            const url = `/api/avistamientos/${avistamientoId}/evaluar`;
-            const response = await fetch(url, {
+            const response = await fetch(`/api/avistamientos/${id}/evaluar`, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
                     "Accept": "application/json"
                 },
-                body: JSON.stringify({ nota: notaEntera })
+                body: JSON.stringify({ nota: nota })
             });
 
-            const data = await response.json();
+            const resData = await response.json();
 
-            if (!response.ok || !data.success) {
-                throw new Error(data.message || `Error del servidor (código ${response.status})`);
+            if (!response.ok || !resData.success) {
+                throw new Error(resData.error || "Error al registrar la evaluación");
             }
 
-            // [0.5 punto] Recalcular y actualizar la nota promedio en la interfaz del usuario
-            const notaPill = document.getElementById(`nota-val-${avistamientoId}`);
-            if (notaPill) {
-                notaPill.textContent = data.promedioTexto;
-                notaPill.className = "nota-pill"; // remueve 'no-eval' si la tenia
+            // Actualizar el promedio en tiempo real en la tarjeta correspondiente
+            const notaElement = document.getElementById(`nota-val-${id}`);
+            if (notaElement) {
+                notaElement.textContent = resData.nuevoPromedio;
+                // Efecto visual de actualización
+                notaElement.style.color = "#26751a";
+                setTimeout(() => { notaElement.style.color = ""; }, 1500);
             }
 
-            closeEvaluarModal();
-            showToast(`¡Nota ${notaEntera} registrada con éxito! Nuevo promedio: ${data.promedioTexto}`, "success");
+            cerrarModal();
+
         } catch (error) {
-            console.error("Error al registrar nota:", error);
-            modalFeedback.textContent = error.message || "Error al registrar la nota.";
-            modalFeedback.className = "modal-feedback error";
-            modalFeedback.style.display = "block";
+            console.error("Error al evaluar:", error);
+            modalError.textContent = error.message || "Error al conectar con el servidor.";
+            modalError.style.display = "block";
+        } finally {
             modalSubmitBtn.disabled = false;
-            modalSubmitBtn.textContent = "Guardar Nota";
+            modalSubmitBtn.textContent = "Guardar Evaluación";
         }
     });
 });
